@@ -1,4 +1,5 @@
 import os
+import secrets
 import sys
 from datetime import datetime, timedelta
 from typing import Optional
@@ -131,7 +132,34 @@ def add_business_days(start_date_str: str, n_days: int) -> str:
 # ====================================================
 # JWT 인증 설정 및 헬퍼 함수
 # ====================================================
-JWT_SECRET = os.getenv("JWT_SECRET", "toss-stock-ai-secret-key-2026-very-secure")
+# JWT 서명 키는 소스에 하드코딩하지 않고 환경변수 JWT_SECRET으로만 주입합니다.
+# 값이 없으면 추측 불가능한 임시 랜덤 키를 생성해 기동하며(재시작 시 기존 토큰 무효화), 운영 환경에서는 반드시 설정해야 합니다.
+JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
+if not JWT_SECRET:
+    JWT_SECRET = secrets.token_urlsafe(48)
+    print(
+        "[!] JWT_SECRET 환경변수가 설정되지 않아 임시 랜덤 키를 생성했습니다. "
+        "서버를 재시작하면 발급된 로그인 토큰이 모두 무효화됩니다. 운영 환경에서는 JWT_SECRET을 설정하세요."
+    )
+elif len(JWT_SECRET) < 32:
+    print("[!] JWT_SECRET 길이가 32자 미만입니다. 32자 이상의 추측 불가능한 값을 사용하세요.")
+
+# 관리자 API 키: ADMIN_API_KEY가 비어 있으면 관리자 엔드포인트를 비활성화합니다.
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "").strip()
+
+def require_admin_key(request: Request) -> None:
+    """관리자 API 인증: X-Admin-Key 헤더가 ADMIN_API_KEY와 일치해야 합니다."""
+    if not ADMIN_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="관리자 API가 비활성화되어 있습니다. 서버에 ADMIN_API_KEY 환경변수를 설정하세요.",
+        )
+    provided = request.headers.get("X-Admin-Key", "").strip()
+    if not provided or not secrets.compare_digest(
+        provided.encode("utf-8"), ADMIN_API_KEY.encode("utf-8")
+    ):
+        raise HTTPException(status_code=401, detail="관리자 API 키가 올바르지 않습니다.")
+
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_DAYS = 7
 
@@ -536,12 +564,14 @@ async def api_stock_ranking():
     rankings = get_all_latest_rankings()
     return rankings
 
-@app.api_route("/api/admin/refresh-data", methods=["GET", "POST"])
-async def api_admin_refresh_data(background_tasks: BackgroundTasks):
+@app.post("/api/admin/refresh-data")
+async def api_admin_refresh_data(request: Request, background_tasks: BackgroundTasks):
     """
     상단 새로고침 아이콘 연동용 관리자 API:
     50개 전 종목 최신 시세 크롤링 및 1D-CNN 예측치 갱신 파이프라인을 즉시 백그라운드에서 실행합니다.
+    X-Admin-Key 헤더가 ADMIN_API_KEY 환경변수와 일치해야 호출할 수 있습니다.
     """
+    require_admin_key(request)
     background_tasks.add_task(run_full_pipeline)
     return {
         "status": "success",
@@ -550,10 +580,12 @@ async def api_admin_refresh_data(background_tasks: BackgroundTasks):
     }
 
 @app.post("/api/pipeline/run")
-async def trigger_pipeline(background_tasks: BackgroundTasks):
+async def trigger_pipeline(request: Request, background_tasks: BackgroundTasks):
     """
     관리자 수동 갱신용 API (기존 호환 유지)
+    X-Admin-Key 헤더가 ADMIN_API_KEY 환경변수와 일치해야 호출할 수 있습니다.
     """
+    require_admin_key(request)
     background_tasks.add_task(run_full_pipeline)
     return {
         "status": "success",

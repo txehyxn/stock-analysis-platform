@@ -3141,6 +3141,8 @@
             if (!confirm("50개 종목의 최신 시세를 지금 즉시 수집하고 AI 예측치를 갱신하시겠습니까?")) {
                 return;
             }
+            const adminKey = prompt("관리자 API 키(ADMIN_API_KEY)를 입력해 주세요.");
+            if (adminKey === null) return;
             const icon = document.getElementById("refresh-icon");
             if (icon) icon.classList.add("fa-spin", "text-blue-400");
             
@@ -3148,9 +3150,13 @@
                 showLoadingState(true);
                 const resp = await fetch("/api/admin/refresh-data", { 
                     method: "POST",
-                    headers: { "Content-Type": "application/json" }
+                    headers: { "Content-Type": "application/json", "X-Admin-Key": adminKey }
                 });
                 const res = await resp.json();
+                if (!resp.ok) {
+                    alert(res.detail || "관리자 인증에 실패해 갱신할 수 없습니다.");
+                    return;
+                }
                 alert(res.message || "최신 시세 수집 및 AI 예측 갱신이 시작되었습니다!");
                 
                 // 3초 후 데이터 리로드
