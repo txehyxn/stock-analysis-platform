@@ -54,6 +54,12 @@ pip install -r requirements.txt
 ```
 - 브라우저 접속: `http://localhost:8000` (모바일 브라우저 및 외부 접속 가능)
 
+#### 환경 변수
+| 변수 | 설명 |
+| --- | --- |
+| `JWT_SECRET` | 로그인 JWT(HS256) 서명 키. 32자 이상의 추측 불가능한 값으로 설정하세요. 미설정 시 서버 기동 때마다 임시 랜덤 키를 생성하며, 재시작하면 기존 로그인 토큰이 모두 만료됩니다. |
+| `ADMIN_API_KEY` | `/api/admin/refresh-data`, `/api/pipeline/run` 관리자 API용 키. 요청 헤더 `X-Admin-Key`에 같은 값을 보내야 하며, 미설정 시 해당 API는 `503`으로 비활성화됩니다. |
+
 ### 5. Docker 컨테이너로 실행
 ```bash
 # Docker Compose로 원클릭 빌드 및 백그라운드 실행
